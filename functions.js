@@ -10,8 +10,10 @@
 //   App.run(args, opts)               cockpit.spawn with busy state + alerts
 //   App.modals.open / notice / confirm / changeList
 //   App.settings.form(opts)           form -> diff -> "Applying changes" modal
+//   App.form.section(title, groups)   titled group of fields for forms and modals
 //   App.table.create(opts)            sortable PatternFly table
 //   App.menu.mount(MENU, opts)        the in-page menu bar + hash router
+//   App.menu.takeQuery()              read and clear the "?a=b" of a deep link
 //   App.manifest.entry()              this page's manifest.json entry (label...)
 //   App.widgets                       tabs + expandable sections from data-attributes
 //
@@ -844,6 +846,64 @@
     };
 
     // ------------------------------------------------------------------
+    // App.form: building blocks for hand-built forms and modal bodies.
+    //
+    //   App.form.group(label, forId, controls, help) -> form group node
+    //   App.form.heading(text)                       -> section heading
+    //   App.form.formEl(groups)                      -> <form> that never submits
+    //   App.form.section(title, groups)              -> heading + form, one titled
+    //                                                   group of fields
+    //
+    // Stack several sections to split a longer form or modal into parts. A
+    // null entry in `groups` is skipped, so a field can be left out with a
+    // condition. Headings are uppercase, in the theme's brand colour, with a
+    // rule underneath, so a section name is never mistaken for a field label.
+    //
+    //   App.modals.open({
+    //       title: "Add peer",
+    //       body: [
+    //           App.form.section("Peer", [App.form.group("Name", "peer-name", nameInput)]),
+    //           App.form.section("Routing", [App.form.group("Allowed IPs", "peer-ips", ipsInput, "Comma separated.")]),
+    //       ],
+    //       footer: [saveButton, cancelButton],
+    //   });
+    // ------------------------------------------------------------------
+    App.form = {
+        group: function (label, forId, controls, help) {
+            var children = [].concat(controls);
+            if (help)
+                children.push(el("div", { class: "pf-v6-c-helper-text" }, [
+                    el("div", { class: "pf-v6-c-helper-text__item" }, [
+                        el("span", { class: "pf-v6-c-helper-text__item-text", text: help }),
+                    ]),
+                ]));
+            return el("div", { class: "pf-v6-c-form__group" }, [
+                el("div", { class: "pf-v6-c-form__group-label" }, [
+                    el("label", { class: "pf-v6-c-form__label", for: forId }, [
+                        el("span", { class: "pf-v6-c-form__label-text", text: label }),
+                    ]),
+                ]),
+                el("div", { class: "pf-v6-c-form__group-control" }, children),
+            ]);
+        },
+
+        heading: function (text) {
+            return el("h3", { class: "app-settings__heading", text: text });
+        },
+
+        // Enter in a field must not reload the page.
+        formEl: function (children) {
+            var f = el("form", { class: "pf-v6-c-form pf-m-horizontal app-settings", novalidate: "" }, children);
+            f.addEventListener("submit", function (ev) { ev.preventDefault() });
+            return f;
+        },
+
+        section: function (title, groups) {
+            return el("div", { class: "app-section" }, [App.form.heading(title), App.form.formEl(groups.filter(Boolean))]);
+        },
+    };
+
+    // ------------------------------------------------------------------
     // App.table.create(opts) -> { setRows, rows }
     //
     // PatternFly compact table with click-to-sort headers. The sort order
@@ -1034,8 +1094,39 @@
     //             (add a status dot, badge, ...)
     // Several items may share one `pane` (e.g. routes that open a modal over
     // the same pane).
+    //
+    // Deep links: routing ignores everything from "?" onward in the hash, so
+    // another Cockpit page can open this one with parameters:
+    //   cockpit.jump("/my-app#/debug?name=x&run=1")   // shows the /debug page
+    // App.menu.takeQuery() hands those parameters to the page:
+    //
+    //   function apply() {
+    //       var q = App.menu.takeQuery();             // URLSearchParams, or null
+    //       if (q && q.has("name"))
+    //           document.getElementById("name").value = q.get("name");
+    //   }
+    //   App.menu.mount(MENU, { startExpanded: true });
+    //   apply();                                      // first load
+    //   window.addEventListener("hashchange", apply); // Cockpit keeps the iframe alive
+    //
+    // takeQuery() also removes the query from the address (the path stays), so
+    // a reload or back-navigation doesn't repeat what the link asked for. Treat
+    // the values as untrusted text: validate them like form input.
     // ------------------------------------------------------------------
     App.menu = {
+        // The query of the current hash as URLSearchParams (null when there is
+        // none), after removing it from the address. Call it after mount() so the
+        // page is already shown.
+        takeQuery: function () {
+            var hash = location.hash;
+            var q = hash.indexOf("?");
+            if (q === -1)
+                return null;
+            var params = new URLSearchParams(hash.slice(q + 1));
+            window.history.replaceState(window.history.state, "", location.pathname + location.search + hash.slice(0, q));
+            return params;
+        },
+
         mount: function (menu, opts) {
             opts = opts || {};
 
@@ -1049,7 +1140,9 @@
             // here with location.hash already set on first load.
             function currentPage() {
                 // location.hash includes the leading "#"; strip it down to the path.
-                var path = location.hash.replace(/^#/, "");
+                // Anything from "?" onward is a query for the page to read (deep links
+                // such as #/debug?name=x); it never takes part in matching.
+                var path = location.hash.replace(/^#/, "").split("?")[0];
                 return pages.find(function (page) { return page.path === path }) || pages[0];
             }
 

@@ -1004,6 +1004,52 @@
     window.addEventListener("pagehide", function () { stopAll("Stopped because the page was closed") });
 
     // ------------------------------------------------------------------
+    // Deep links, e.g. cockpit.jump("/cockpit-netdebug#/ping?host=10.0.0.1&run=1")
+    //   host  the target. It fills the tool's main field: "host" (the server on
+    //         iperf3), or "name" on DNS. Checked by host() like the form is.
+    //   run=1 start at once, on every tool (on iPerf3 that is the client test
+    //         against the server in host). Without it the tool is only prefilled.
+    // Link values override the ones restored from localStorage. The query is
+    // removed from the address afterwards so a reload doesn't repeat the run.
+    // The value only ever lands in a field, and commands are built from argv.
+    // ------------------------------------------------------------------
+
+    var LINK_FIELD = { ping: "host", traceroute: "host", iperf3: "host", portcheck: "host", portscan: "host", dns: "name" };
+
+    function applyLink() {
+        var params = App.menu.takeQuery(); // also removes the query from the address
+        if (!params)
+            return;
+        var path = location.hash.replace(/^#/, "");
+
+        var item = null;
+        MENU.items.forEach(function (top) {
+            [top].concat(top.children || []).forEach(function (it) { if (it.path === path) item = it });
+        });
+        var s = item && sessions[item.pane.replace(/^pane-/, "")];
+        if (!s || s.running || !params.has("host"))
+            return;
+
+        var field = LINK_FIELD[s.tool.id];
+        App.alerts.inline(s.alertId);
+        var value;
+        try {
+            value = host(params.get("host"));
+        } catch (ex) {
+            App.alerts.inline(s.alertId, "danger", "Check the parameters", ex.message);
+            return;
+        }
+        s.inputs[field].value = value;
+        applyDisables(s);
+        updatePreview(s);
+
+        if (params.get("run") === "1")
+            start(s);
+        else
+            window.setTimeout(function () { s.start.focus() }, 0); // after the menu's own focusHost
+    }
+
+    // ------------------------------------------------------------------
     // Go
     // ------------------------------------------------------------------
 
@@ -1014,4 +1060,8 @@
         nav: "app-menu",
         startExpanded: true,
     });
+
+    applyLink();
+    // Cockpit keeps this iframe alive, so a later jump arrives as a hash change.
+    window.addEventListener("hashchange", applyLink);
 }());

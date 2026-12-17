@@ -46,6 +46,28 @@ Any common record type, reverse lookup, custom DNS server, short answer, trace f
 
 *Screenshots show sample output.*
 
+## Deep links
+
+Another Cockpit page can open a tool with the target already filled in:
+
+```js
+// Open Ping with the host filled in and start it
+cockpit.jump("/cockpit-netdebug#/ping?host=10.66.6.117&run=1")
+
+// Open Traceroute with the host filled in, wait for a click on Start
+cockpit.jump("/cockpit-netdebug#/traceroute?host=example.com")
+
+// Run a DNS lookup of a name (URL-encode anything unusual)
+cockpit.jump("/cockpit-netdebug#/dns?host=" + encodeURIComponent("example.org") + "&run=1")
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `host` | Target (URL-encoded). Fills `host` on Ping, Traceroute, Port Check and Port Scan, the server on iPerf3, and the name on DNS Lookup. Checked like the form. An invalid value shows the usual "Check the parameters" alert and starts nothing. |
+| `run=1` | Start right away, on every tool. On iPerf3 `host` is the server, so this starts the client test against it. Without `run=1` the tool is only prefilled. |
+
+Paths: `/ping`, `/traceroute`, `/iperf3`, `/portcheck`, `/portcheck/scan`, `/dns`. Link values override saved ones, a running test is left alone, and the query is removed from the address afterwards.
+
 ## Layout
 
 - `manifest.json` - package metadata, tells the Cockpit shell about this tool
